@@ -89,6 +89,13 @@ jobs:
         with:
           working-directory: test/fixtures/coverage-ratchet/pass
 
+      # The config imports a package that is not installed, so the action reads
+      # it as text. The default of on-import-failure keeps the run green.
+      - name: coverage-ratchet, the config does not import
+        uses: ./.github/actions/coverage-ratchet # zizmor: ignore[self-repository]
+        with:
+          working-directory: test/fixtures/coverage-ratchet/import-failure
+
       # The config imports a package that is not installed, so the step also
       # fails if the action imports the config.
       - name: mutation-ratchet
@@ -270,6 +277,23 @@ jobs:
         with:
           working-directory: test/fixtures/coverage-ratchet/fail
 
+      # The fixture that passes by default, so it fails only on the input.
+      - name: coverage-ratchet, on-import-failure is fail (must fail)
+        id: coverage-ratchet-on-import-failure
+        continue-on-error: true
+        uses: ./.github/actions/coverage-ratchet # zizmor: ignore[self-repository]
+        with:
+          on-import-failure: fail
+          working-directory: test/fixtures/coverage-ratchet/import-failure
+
+      - name: coverage-ratchet, on-import-failure is not a value (must fail)
+        id: coverage-ratchet-on-import-failure-value
+        continue-on-error: true
+        uses: ./.github/actions/coverage-ratchet # zizmor: ignore[self-repository]
+        with:
+          on-import-failure: warn
+          working-directory: test/fixtures/coverage-ratchet/import-failure
+
       - name: mutation-ratchet (must fail)
         id: mutation-ratchet
         continue-on-error: true
@@ -441,6 +465,8 @@ jobs:
       - name: Each fixture that must fail failed
         env:
           COVERAGE_RATCHET: ${{ steps.coverage-ratchet.outcome }}
+          COVERAGE_RATCHET_ON_IMPORT_FAILURE: ${{ steps.coverage-ratchet-on-import-failure.outcome }}
+          COVERAGE_RATCHET_ON_IMPORT_FAILURE_VALUE: ${{ steps.coverage-ratchet-on-import-failure-value.outcome }}
           MUTATION_RATCHET: ${{ steps.mutation-ratchet.outcome }}
           AUDIT_CHECK: ${{ steps.audit-check.outcome }}
           LICENCE_CHECK: ${{ steps.licence-check.outcome }}
@@ -462,7 +488,7 @@ jobs:
           RANDOMISED_TESTS_SEED_VALUE: ${{ steps.randomised-tests-seed-value.outcome }}
         run: |
           status=0
-          for name in COVERAGE_RATCHET MUTATION_RATCHET AUDIT_CHECK LICENCE_CHECK LICENCE_CHECK_INCLUDE_DEV PACKAGE_CONTENTS_CHECK LINT_ALLOWLIST_CHECK LOCKFILE_NESTING_CHECK DEPENDABOT_REVIEW_FACTS DEPENDABOT_REVIEW DOCS_CHECK NODE_PATCH_CHECK BASELINE_CHECK BASELINE_CHECK_CLAUDE_SETTINGS NODE_VERSION_CHECK NODE_VERSION_CHECK_ENGINES_MAJOR NODE_VERSION_CHECK_ENGINES_MAJOR_VALUE RANDOMISED_TESTS RANDOMISED_TESTS_SEED_VALUE UPSTREAM_RELEASE_CHECK; do
+          for name in COVERAGE_RATCHET COVERAGE_RATCHET_ON_IMPORT_FAILURE COVERAGE_RATCHET_ON_IMPORT_FAILURE_VALUE MUTATION_RATCHET AUDIT_CHECK LICENCE_CHECK LICENCE_CHECK_INCLUDE_DEV PACKAGE_CONTENTS_CHECK LINT_ALLOWLIST_CHECK LOCKFILE_NESTING_CHECK DEPENDABOT_REVIEW_FACTS DEPENDABOT_REVIEW DOCS_CHECK NODE_PATCH_CHECK BASELINE_CHECK BASELINE_CHECK_CLAUDE_SETTINGS NODE_VERSION_CHECK NODE_VERSION_CHECK_ENGINES_MAJOR NODE_VERSION_CHECK_ENGINES_MAJOR_VALUE RANDOMISED_TESTS RANDOMISED_TESTS_SEED_VALUE UPSTREAM_RELEASE_CHECK; do
             if [ "${!name}" != failure ]; then
               echo "::error::The fixture for ${name} that must fail ended in '${!name}'."
               status=1

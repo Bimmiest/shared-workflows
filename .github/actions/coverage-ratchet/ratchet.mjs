@@ -3,6 +3,7 @@
  * Whether a coverage floor has fallen behind what the suite measures.
  *
  *   node ratchet.mjs [--config vitest.config.ts] [--summary coverage/coverage-summary.json] [--slack 1]
+ *                    [--parse import|text] [--on-import-failure text|fail]
  *
  * vitest's `coverage.thresholds` already fail a run that falls *below* a
  * floor. Nothing fails one that has risen well above it, so the ratchet only
@@ -21,8 +22,11 @@
  * The config is imported, so the floors checked are exactly the ones vitest
  * enforces, per-glob thresholds included. Node strips the types itself, which
  * holds as long as the config is erasable TypeScript. When the import fails
- * (a plugin that will not load outside the test runner, say) the top-level
- * `thresholds: { … }` block is read as text instead, and the run says so.
+ * (a plugin that will not load outside the test runner, say), `--on-import-failure`
+ * decides. `text`, the default, reads the top-level `thresholds: { … }` block
+ * as text instead, and the run says so, and names the per-glob thresholds that
+ * the text does not give. `fail` fails the run with the import error: a
+ * repository with a floor for each glob must not lose those floors in silence.
  */
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
@@ -68,18 +72,114 @@ export async function thresholdsFromConfig(configPath) {
   return thresholds;
 }
 
+/** What `--on-import-failure` accepts. `text` keeps the run going on the top-level floors. */
+export const ON_IMPORT_FAILURE = ['text', 'fail'];
+
+/** The `::error::` line for a value that `--on-import-failure` does not accept, or `null` for a good value. */
+export function onImportFailureError(value) {
+  if (ON_IMPORT_FAILURE.includes(value)) return null;
+  return `::error::--on-import-failure must be one of ${ON_IMPORT_FAILURE.map((v) => `"${v}"`).join(', ')}, not "${value}".`;
+}
+
+/**
+ * Walks the first `thresholds: { … }` block of a config's text. `top` is the
+ * block without its nested objects, and `globs` are the keys of those objects.
+ * Braces in a string (a glob such as `src/{a,b}/**`) and in a comment do not
+ * count, so a nested object before the floors does not end the block early.
+ */
+function scanThresholds(source) {
+  const open = /thresholds:\s*\{/.exec(source);
+  if (!open) throw new Error('No `thresholds: { … }` block in the config.');
+  let top = '';
+  const globs = [];
+  let depth = 1;
+  let quote = null;
+  for (let i = open.index + open[0].length; i < source.length && depth > 0; i++) {
+    const ch = source[i];
+    if (quote) {
+      const piece = ch === '\\' ? source.slice(i, ++i + 1) : ch;
+      if (piece === quote) quote = null;
+      if (depth === 1) top += piece;
+    } else if (source.startsWith('//', i) || source.startsWith('/*', i)) {
+      const end = source.startsWith('//', i) ? source.indexOf('\n', i) : source.indexOf('*/', i) + 1;
+      i = end < i ? source.length : end;
+    } else if (ch === '{') {
+      if (depth === 1) {
+        globs.push(/(?:(['"`])((?:(?!\1)[^\\]|\\.)*)\1|(\w+))\s*:\s*$/.exec(top)?.slice(2).find(Boolean) ?? '(unnamed)');
+        top += ch;
+      }
+      depth++;
+    } else if (ch === '}') {
+      depth--;
+      if (depth === 1) top += ch;
+    } else {
+      if (ch === '"' || ch === "'" || ch === '`') quote = ch;
+      if (depth === 1) top += ch;
+    }
+  }
+  return { top, globs };
+}
+
 /**
  * The fallback: the top-level numbers in the first `thresholds: { … }` block,
- * read as text. Per-glob thresholds are nested objects and are not read here.
+ * read as text. Per-glob thresholds are nested objects and are not read here;
+ * `globThresholdsInText` names them.
  */
 export function thresholdsFromText(source) {
-  const block = /thresholds:\s*\{([^}]*)\}/.exec(source);
-  if (!block) throw new Error('No `thresholds: { … }` block in the config.');
   const thresholds = {};
-  for (const [, key, value] of block[1].matchAll(/(\w+):\s*(\d+(?:\.\d+)?)/g)) {
+  for (const [, key, value] of scanThresholds(source).top.matchAll(/(\w+):\s*(\d+(?:\.\d+)?)/g)) {
     thresholds[key] = Number(value);
   }
   return thresholds;
+}
+
+/** The keys of the per-glob thresholds in the text of a config: the floors that `thresholdsFromText` does not read. */
+export function globThresholdsInText(source) {
+  return scanThresholds(source).globs;
+}
+
+/** The sentence that names the floors that a read as text skips, or an empty string when there are none. */
+function skippedGlobs(source) {
+  const globs = globThresholdsInText(source);
+  if (globs.length === 0) return '';
+  return ` The text has per-glob thresholds, which it does not read, so these floors are not checked: ${globs.join(', ')}.`;
+}
+
+/** The first line of an error, for an annotation. */
+const firstLine = (error) => (error instanceof Error ? error.message : String(error)).split('\n')[0];
+
+/**
+ * The thresholds to check, and the annotation lines to print. `parse` `text`
+ * reads the config as text. Otherwise the config is imported, and a failed
+ * import follows `onImportFailure`: `text` reads the text instead, with a
+ * notice, and `fail` returns an `::error::` that names the import error and a
+ * code of 1, with no thresholds.
+ */
+export async function loadThresholds({ config, parse = 'import', onImportFailure = 'text' }) {
+  if (parse !== 'text') {
+    try {
+      return { thresholds: await thresholdsFromConfig(config), lines: [], code: 0 };
+    } catch (error) {
+      if (onImportFailure === 'fail') {
+        return {
+          thresholds: null,
+          lines: [
+            `::error::Could not import ${config} (${firstLine(error)}), and on-import-failure is "fail". Make the config importable outside the test runner, or set on-import-failure to "text" to read its top-level thresholds as text.`,
+          ],
+          code: 1,
+        };
+      }
+      const source = readFileSync(config, 'utf8');
+      return {
+        thresholds: thresholdsFromText(source),
+        lines: [`::notice::Could not import ${config} (${firstLine(error)}); reading its top-level thresholds as text instead.${skippedGlobs(source)}`],
+        code: 0,
+      };
+    }
+  }
+  const source = readFileSync(config, 'utf8');
+  const skipped = skippedGlobs(source);
+  return { thresholds: thresholdsFromText(source), lines: skipped ? [`::notice::Reading ${config} as text.${skipped}`] : [], code: 0 };
 }
 
 /**
@@ -155,8 +255,14 @@ async function main() {
       summary: { type: 'string', default: 'coverage/coverage-summary.json' },
       slack: { type: 'string', default: String(DEFAULT_SLACK) },
       parse: { type: 'string', default: 'import' },
+      'on-import-failure': { type: 'string', default: 'text' },
     },
   });
+  const badOption = onImportFailureError(values['on-import-failure']);
+  if (badOption) {
+    console.log(badOption);
+    return 1;
+  }
   if (!existsSync(values.summary)) {
     // vitest writes no report from a run with a failing test (`reportOnFailure`
     // is off by default), so a missing summary almost always means the suite
@@ -165,17 +271,14 @@ async function main() {
     return 1;
   }
   const summary = JSON.parse(readFileSync(values.summary, 'utf8'));
-  let thresholds;
-  if (values.parse === 'text') {
-    thresholds = thresholdsFromText(readFileSync(values.config, 'utf8'));
-  } else {
-    try {
-      thresholds = await thresholdsFromConfig(values.config);
-    } catch (error) {
-      console.log(`::notice::Could not import ${values.config} (${error instanceof Error ? error.message.split('\n')[0] : String(error)}); reading its top-level thresholds as text instead.`);
-      thresholds = thresholdsFromText(readFileSync(values.config, 'utf8'));
-    }
-  }
+  const loaded = await loadThresholds({
+    config: values.config,
+    parse: values.parse,
+    onImportFailure: values['on-import-failure'],
+  });
+  for (const line of loaded.lines) console.log(line);
+  if (loaded.code !== 0) return loaded.code;
+  const { thresholds } = loaded;
   const slack = Number(values.slack);
   if (!Number.isFinite(slack) || slack < 0) throw new Error(`--slack must be a non-negative number, not "${values.slack}".`);
   const { lines, code } = report(thresholds, summary, { slack, root: path.dirname(path.resolve(values.config)) });
