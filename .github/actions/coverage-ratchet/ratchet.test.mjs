@@ -3,7 +3,16 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
-import { measure, problems, report, thresholdsFromConfig, thresholdsFromText } from './ratchet.mjs';
+import {
+  globThresholdsInText,
+  loadThresholds,
+  measure,
+  onImportFailureError,
+  problems,
+  report,
+  thresholdsFromConfig,
+  thresholdsFromText,
+} from './ratchet.mjs';
 
 const entry = (covered, total) =>
   Object.fromEntries(['statements', 'branches', 'functions', 'lines'].map((m) => [m, { covered, total, pct: (100 * covered) / total }]));
@@ -92,6 +101,52 @@ describe('thresholdsFromText', () => {
   it('throws when there is no block', () => {
     assert.throws(() => thresholdsFromText('export default {}'), /No `thresholds/);
   });
+
+  // Pins the reading of the text fallback on purpose: a glob entry before the
+  // floors ends the block at its `}`, so the numbers of the glob entry are read
+  // as global floors. A fix changes verdicts, so it needs a major version
+  // (https://github.com/Bimmiest/shared-workflows/issues/132).
+  it('reads the numbers of a glob entry that comes before the floors, and stops at its brace', () => {
+    const source = `thresholds: {\n 'src/a/**': { lines: 100, branches: 99 },\n statements: 92,\n lines: 94,\n }`;
+    assert.deepEqual(thresholdsFromText(source), { lines: 100, branches: 99 });
+  });
+
+  it('does not count a brace in a string or a comment, when it names globs', () => {
+    const source = String.raw`thresholds: { // it's }
+  'src/{a,b}/**': { lines: 100, /* } */ branches: 99 }, // don't
+  "it\"s/**": { lines: 1 },
+  lines: 94, /* a } here */
+}`;
+    assert.deepEqual(globThresholdsInText(source), ['src/{a,b}/**', String.raw`it\"s/**`]);
+  });
+
+  it('ends a comment that has no end at the end of the text, when it names globs', () => {
+    assert.deepEqual(globThresholdsInText('thresholds: { lines: 90 /* open'), []);
+    assert.deepEqual(globThresholdsInText('thresholds: { lines: 90 // open'), []);
+  });
+});
+
+describe('globThresholdsInText', () => {
+  it('names each nested object of the thresholds block', () => {
+    const source = "thresholds: { lines: 90, 'src/a/**': { lines: 100 }, perFile: { x: 1 }, [key]: { lines: 1 } }";
+    assert.deepEqual(globThresholdsInText(source), ['src/a/**', 'perFile', '(unnamed)']);
+  });
+
+  it('is empty when the block has only numbers', () => {
+    assert.deepEqual(globThresholdsInText('thresholds: { lines: 90 }'), []);
+  });
+});
+
+describe('onImportFailureError', () => {
+  it('accepts text and fail', () => {
+    assert.equal(onImportFailureError('text'), null);
+    assert.equal(onImportFailureError('fail'), null);
+  });
+
+  it('refuses any other value with an ::error:: line that names the values', () => {
+    assert.match(onImportFailureError('warn'), /^::error::--on-import-failure must be one of "text", "fail", not "warn"\.$/);
+    assert.match(onImportFailureError(''), /not ""/);
+  });
 });
 
 describe('thresholdsFromConfig', () => {
@@ -120,5 +175,73 @@ describe('thresholdsFromConfig', () => {
     const file = path.join(dir, 'none.config.mjs');
     writeFileSync(file, 'export default { test: {} };');
     await assert.rejects(() => thresholdsFromConfig(file), /declares no test.coverage.thresholds/);
+  });
+});
+
+describe('loadThresholds', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'ratchet-load-'));
+  after(() => rmSync(dir, { recursive: true, force: true }));
+
+  const config = (name, text) => {
+    const file = path.join(dir, name);
+    writeFileSync(file, text);
+    return file;
+  };
+  // The import of a package that is not installed makes the module fail to load.
+  const broken = (name, thresholds) =>
+    config(name, `import x from 'not-installed-package';\nexport default { test: { coverage: { thresholds: ${thresholds} } }, x };\n`);
+
+  it('imports a config that loads, with no annotation', async () => {
+    const file = config('loads.config.mjs', 'export default { test: { coverage: { thresholds: { lines: 80 } } } };');
+    assert.deepEqual(await loadThresholds({ config: file }), { thresholds: { lines: 80 }, lines: [], code: 0 });
+  });
+
+  it('reads the text with a notice when the import fails, by default', async () => {
+    const file = broken('text.config.mjs', '{ lines: 80 }');
+    const { thresholds, lines, code } = await loadThresholds({ config: file });
+    assert.deepEqual(thresholds, { lines: 80 });
+    assert.equal(code, 0);
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /^::notice::Could not import .*text\.config\.mjs \(.*not-installed-package.*\); reading its top-level thresholds as text instead\.$/);
+  });
+
+  it('names the per-glob thresholds that the text fallback does not read', async () => {
+    const file = broken('globs.config.mjs', "{ lines: 80, 'src/a/**': { lines: 100 }, 'src/b/**': { lines: 90 } }");
+    const { lines, code } = await loadThresholds({ config: file, onImportFailure: 'text' });
+    assert.equal(code, 0);
+    assert.match(lines[0], /per-glob thresholds, which it does not read, so these floors are not checked: src\/a\/\*\*, src\/b\/\*\*\.$/);
+  });
+
+  it('fails with the import error when on-import-failure is fail', async () => {
+    const file = broken('fail.config.mjs', '{ lines: 80 }');
+    const { thresholds, lines, code } = await loadThresholds({ config: file, onImportFailure: 'fail' });
+    assert.equal(thresholds, null);
+    assert.equal(code, 1);
+    assert.equal(lines.length, 1);
+    assert.match(lines[0], /^::error::Could not import .*fail\.config\.mjs \(.*not-installed-package.*\), and on-import-failure is "fail"\./);
+  });
+
+  it('fails on a config with no thresholds block under fail, and under text', async () => {
+    const file = config('none.config.mjs', "import x from 'not-installed-package';\nexport default {};");
+    assert.equal((await loadThresholds({ config: file, onImportFailure: 'fail' })).code, 1);
+    await assert.rejects(() => loadThresholds({ config: file }), /No `thresholds/);
+  });
+
+  it('does not import the config when parse is text, and names the globs it skips', async () => {
+    const plain = broken('parse-plain.config.mjs', '{ lines: 80 }');
+    assert.deepEqual(await loadThresholds({ config: plain, parse: 'text', onImportFailure: 'fail' }), {
+      thresholds: { lines: 80 },
+      lines: [],
+      code: 0,
+    });
+    const withGlob = broken('parse-glob.config.mjs', "{ lines: 80, 'src/**': { lines: 90 } }");
+    const { lines } = await loadThresholds({ config: withGlob, parse: 'text' });
+    assert.match(lines[0], /^::notice::Reading .*parse-glob\.config\.mjs as text\. .*src\/\*\*\.$/);
+  });
+
+  it('gives the text of a value that is not an Error', async () => {
+    const file = config('throws.config.mjs', 'throw "plain string";');
+    const { lines } = await loadThresholds({ config: file, onImportFailure: 'fail' });
+    assert.match(lines[0], /\(plain string\)/);
   });
 });
