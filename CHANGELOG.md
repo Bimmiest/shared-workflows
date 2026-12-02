@@ -16,9 +16,7 @@ says what a consumer gets when it bumps its pin.
   now fails with an `::error::` that names the import error. The default is
   `text`, so no run changes its verdict: a minor version. Set `fail` in a
   repository with a floor for each glob. In `text` mode, the notice now names
-  the per-glob floors that the text does not give. The text fallback also reads
-  the top-level floors that come after a glob entry. Before, it stopped at the
-  first `}` and read the numbers of the glob entry as global floors.
+  the per-glob floors that the text does not give.
 
 ## 2.0.1 — 2026-11-16
 

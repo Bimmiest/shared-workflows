@@ -82,10 +82,10 @@ export function onImportFailureError(value) {
 }
 
 /**
- * Walks the first `thresholds: { … }` block of a config's text. `top` is the
- * block without its nested objects, and `globs` are the keys of those objects.
+ * Walks the first `thresholds: { … }` block of a config's text, to name its
+ * nested objects. `top` is the block without them, and `globs` are their keys.
  * Braces in a string (a glob such as `src/{a,b}/**`) and in a comment do not
- * count, so a nested object before the floors does not end the block early.
+ * count, so the walk ends at the closing brace of the block.
  */
 function scanThresholds(source) {
   const open = /thresholds:\s*\{/.exec(source);
@@ -121,13 +121,17 @@ function scanThresholds(source) {
 }
 
 /**
- * The fallback: the top-level numbers in the first `thresholds: { … }` block,
- * read as text. Per-glob thresholds are nested objects and are not read here;
- * `globThresholdsInText` names them.
+ * The fallback: the numbers in the first `thresholds: { … }` block, read as
+ * text up to the first `}`. Per-glob thresholds are nested objects and are not
+ * read here; `globThresholdsInText` names them. A glob entry before the floors
+ * ends the block early (#132), and a fix changes verdicts, so it waits for a
+ * major version.
  */
 export function thresholdsFromText(source) {
+  const block = /thresholds:\s*\{([^}]*)\}/.exec(source);
+  if (!block) throw new Error('No `thresholds: { … }` block in the config.');
   const thresholds = {};
-  for (const [, key, value] of scanThresholds(source).top.matchAll(/(\w+):\s*(\d+(?:\.\d+)?)/g)) {
+  for (const [, key, value] of block[1].matchAll(/(\w+):\s*(\d+(?:\.\d+)?)/g)) {
     thresholds[key] = Number(value);
   }
   return thresholds;
