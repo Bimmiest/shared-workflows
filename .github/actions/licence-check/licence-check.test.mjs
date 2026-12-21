@@ -42,19 +42,26 @@ const lock = {
     'node_modules/a': { version: '1.0.0', license: 'MIT' },
     'node_modules/a/node_modules/b': { version: '2.0.0', license: 'BSD-3-Clause' },
     'node_modules/dev-only': { version: '3.0.0', license: 'GPL-3.0-only', dev: true },
-    'node_modules/dev-opt': { version: '3.1.0', license: 'GPL-3.0-only', devOptional: true },
+    'node_modules/dev-opt': { version: '3.1.0', license: 'MIT', devOptional: true },
     'node_modules/plat': { version: '4.0.0', license: 'MIT', optional: true },
     'node_modules/unlicensed': { version: '5.0.0' },
   },
 };
 
 describe('shippedPackages', () => {
-  it('lists node_modules entries that are not dev, devOptional or links, naming nested packages correctly', () => {
+  it('lists node_modules entries that are not dev or links, naming nested packages correctly', () => {
     const names = shippedPackages(lock).map((p) => `${p.name}@${p.version}`);
-    assert.deepEqual(names, ['a@1.0.0', 'b@2.0.0', 'plat@4.0.0', 'unlicensed@5.0.0']);
+    assert.deepEqual(names, ['a@1.0.0', 'b@2.0.0', 'dev-opt@3.1.0', 'plat@4.0.0', 'unlicensed@5.0.0']);
   });
 
-  it('adds the dev and devOptional entries with includeDev, and still skips the root, workspaces and links', () => {
+  // `npm ci --omit=dev` installs a package that an optional dependency needs,
+  // also when a dev dependency needs it too (#138).
+  it('lists a devOptional entry without includeDev', () => {
+    const only = { packages: { 'node_modules/x': { version: '1.0.0', license: 'WTFPL', devOptional: true } } };
+    assert.deepEqual(shippedPackages(only).map((p) => p.name), ['x']);
+  });
+
+  it('adds the dev entries with includeDev, and still skips the root, workspaces and links', () => {
     const names = shippedPackages(lock, { includeDev: true }).map((p) => `${p.name}@${p.version}`);
     assert.deepEqual(names, ['a@1.0.0', 'b@2.0.0', 'dev-only@3.0.0', 'dev-opt@3.1.0', 'plat@4.0.0', 'unlicensed@5.0.0']);
   });
@@ -89,9 +96,8 @@ describe('problems', () => {
       '.licence-allowlist.json names dev-only@3.0.0, which no production dependency needs. Remove it.',
     ]);
     const dev = problems(shippedPackages(lock, { includeDev: true }), named, '.licence-allowlist.json', { includeDev: true });
-    assert.equal(dev.length, 1);
-    assert.match(dev[0], /^dev-opt@3\.1\.0 \(node_modules\/dev-opt\) has `"GPL-3\.0-only"`, which is not in/);
-    const gone = { ...named, packages: { ...named.packages, 'dev-opt': { versions: ['3.1.0'] }, gone: { versions: ['1.0.0'] } } };
+    assert.deepEqual(dev, []);
+    const gone = { ...named, packages: { ...named.packages, gone: { versions: ['1.0.0'] } } };
     const stale = problems(shippedPackages(lock, { includeDev: true }), gone, '.licence-allowlist.json', { includeDev: true });
     assert.deepEqual(stale, ['.licence-allowlist.json names gone@1.0.0, which no dependency needs. Remove it.']);
   });
@@ -101,7 +107,7 @@ describe('run', () => {
   it('prints the count on success and annotations on failure', () => {
     const ok = run({ lock, allowlist: { licences: ['MIT', 'BSD-3-Clause'], packages: { unlicensed: { versions: ['5.0.0'] } } } });
     assert.equal(ok.code, 0);
-    assert.match(ok.lines[0], /^4 production packages/);
+    assert.match(ok.lines[0], /^5 production packages/);
     const bad = run({ lock, allowlist: { licences: ['MIT'] }, file: 'custom.json' });
     assert.equal(bad.code, 1);
     assert.ok(bad.lines.every((l) => l.startsWith('::error::')));
@@ -115,6 +121,6 @@ describe('run', () => {
     assert.deepEqual(ok.lines, ['6 production and dev packages: every licence is on the allowlist.']);
     const bad = run({ lock, allowlist: { ...allowlist, licences: ['MIT', 'BSD-3-Clause'] }, includeDev: true });
     assert.equal(bad.code, 1);
-    assert.deepEqual(bad.lines.map((l) => l.split(' ')[0]), ['::error::dev-only@3.0.0', '::error::dev-opt@3.1.0']);
+    assert.deepEqual(bad.lines.map((l) => l.split(' ')[0]), ['::error::dev-only@3.0.0']);
   });
 });

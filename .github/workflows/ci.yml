@@ -325,6 +325,15 @@ jobs:
           include-dev: true
           working-directory: test/fixtures/licence-check/include-dev-fail
 
+      # Only the devOptional package of this fixture has a licence off the
+      # list, and `npm ci --omit=dev` installs it (#138).
+      - name: licence-check, with a devOptional package (must fail)
+        id: licence-check-dev-optional
+        continue-on-error: true
+        uses: ./.github/actions/licence-check # zizmor: ignore[self-repository]
+        with:
+          working-directory: test/fixtures/licence-check/dev-optional-fail
+
       - name: package-contents-check (must fail)
         id: package-contents-check
         continue-on-error: true
@@ -471,6 +480,7 @@ jobs:
           AUDIT_CHECK: ${{ steps.audit-check.outcome }}
           LICENCE_CHECK: ${{ steps.licence-check.outcome }}
           LICENCE_CHECK_INCLUDE_DEV: ${{ steps.licence-check-include-dev.outcome }}
+          LICENCE_CHECK_DEV_OPTIONAL: ${{ steps.licence-check-dev-optional.outcome }}
           PACKAGE_CONTENTS_CHECK: ${{ steps.package-contents-check.outcome }}
           LINT_ALLOWLIST_CHECK: ${{ steps.lint-allowlist-check.outcome }}
           LOCKFILE_NESTING_CHECK: ${{ steps.lockfile-nesting-check.outcome }}
@@ -488,7 +498,7 @@ jobs:
           RANDOMISED_TESTS_SEED_VALUE: ${{ steps.randomised-tests-seed-value.outcome }}
         run: |
           status=0
-          for name in COVERAGE_RATCHET COVERAGE_RATCHET_ON_IMPORT_FAILURE COVERAGE_RATCHET_ON_IMPORT_FAILURE_VALUE MUTATION_RATCHET AUDIT_CHECK LICENCE_CHECK LICENCE_CHECK_INCLUDE_DEV PACKAGE_CONTENTS_CHECK LINT_ALLOWLIST_CHECK LOCKFILE_NESTING_CHECK DEPENDABOT_REVIEW_FACTS DEPENDABOT_REVIEW DOCS_CHECK NODE_PATCH_CHECK BASELINE_CHECK BASELINE_CHECK_CLAUDE_SETTINGS NODE_VERSION_CHECK NODE_VERSION_CHECK_ENGINES_MAJOR NODE_VERSION_CHECK_ENGINES_MAJOR_VALUE RANDOMISED_TESTS RANDOMISED_TESTS_SEED_VALUE UPSTREAM_RELEASE_CHECK; do
+          for name in COVERAGE_RATCHET COVERAGE_RATCHET_ON_IMPORT_FAILURE COVERAGE_RATCHET_ON_IMPORT_FAILURE_VALUE MUTATION_RATCHET AUDIT_CHECK LICENCE_CHECK LICENCE_CHECK_INCLUDE_DEV LICENCE_CHECK_DEV_OPTIONAL PACKAGE_CONTENTS_CHECK LINT_ALLOWLIST_CHECK LOCKFILE_NESTING_CHECK DEPENDABOT_REVIEW_FACTS DEPENDABOT_REVIEW DOCS_CHECK NODE_PATCH_CHECK BASELINE_CHECK BASELINE_CHECK_CLAUDE_SETTINGS NODE_VERSION_CHECK NODE_VERSION_CHECK_ENGINES_MAJOR NODE_VERSION_CHECK_ENGINES_MAJOR_VALUE RANDOMISED_TESTS RANDOMISED_TESTS_SEED_VALUE UPSTREAM_RELEASE_CHECK; do
             if [ "${!name}" != failure ]; then
               echo "::error::The fixture for ${name} that must fail ended in '${!name}'."
               status=1

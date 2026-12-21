@@ -6,9 +6,11 @@
  *   node licence-check.mjs [--lockfile package-lock.json] [--allowlist .licence-allowlist.json] [--include-dev]
  *
  * **What ships** is, by default, what `npm ci --omit=dev` installs, so a
- * lockfile entry marked `dev` or `devOptional` is not read. Optional packages
- * (platform binaries) are, because they ship where they apply.
- * `--include-dev` reads the `dev` and `devOptional` entries too, for a
+ * lockfile entry marked `dev` is not read. Optional packages (platform
+ * binaries) are, because they ship where they apply. So is a `devOptional`
+ * one: a dev and an optional dependency both need it, so npm installs it
+ * with `--omit=dev` (#138).
+ * `--include-dev` reads the `dev` entries too, for a
  * repository whose bundler copies its devDependencies into the build: a
  * SvelteKit app ships them and has no production dependencies at all (#98).
  *
@@ -36,8 +38,8 @@ import { pathToFileURL } from 'node:url';
 
 /**
  * Every package the lockfile installs for production, as
- * `{ name, version, license, where }`. With `includeDev`, the `dev` and
- * `devOptional` packages as well.
+ * `{ name, version, license, where }`. With `includeDev`, the `dev`
+ * packages as well.
  */
 export function shippedPackages(lock, { includeDev = false } = {}) {
   const found = [];
@@ -45,7 +47,7 @@ export function shippedPackages(lock, { includeDev = false } = {}) {
     // The root and workspace entries are this repository, not dependencies;
     // a link is a workspace seen from node_modules.
     if (!where.includes('node_modules/') || entry.link) continue;
-    if (!includeDev && (entry.dev || entry.devOptional)) continue;
+    if (!includeDev && entry.dev) continue;
     const name = entry.name ?? where.slice(where.lastIndexOf('node_modules/') + 'node_modules/'.length);
     found.push({ name, version: entry.version, license: entry.license, where });
   }
