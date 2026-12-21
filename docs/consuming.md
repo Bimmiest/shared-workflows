@@ -62,7 +62,7 @@ versions in one repository give two sets of rules.
   "Issues: read". The job permissions do not change, because the check does
   not use `GITHUB_TOKEN`. One token can cover each repository of an owner.
 - **A schedule.** Security, supply-chain and settings checks can fail with no
-  push. Run them each week, or each month for `node-patch-check`.
+  push. Run them each week. A Node patch can be a security release.
 - **The files that a check reads.** [catalogue.md](catalogue.md) names them.
   Each file is optional, except where the catalogue says otherwise.
 

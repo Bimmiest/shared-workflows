@@ -565,3 +565,23 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+
+  # A failed scheduled run opens an issue, or comments on the open one: the red
+  # mark on `main` has no reader (#139). As in settings.yml, no checkout, and
+  # the action is pinned to a release.
+  report:
+    needs: [test, actions, workflow-lint, mutation, scorecard, security]
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - uses: Bimmiest/shared-workflows/.github/actions/open-or-update-issue@2c0f8a03a07b393323e696315f0cebe4341aeba7 # v2.0.1
+        with:
+          label: scheduled-ci
+          title: The weekly CI run failed
+          body: |
+            Nothing was pushed, so the cause is the runner image, a new advisory, or a new Node patch that `.nvmrc` does not have. The run log says which.
+
+            Run: {run}
