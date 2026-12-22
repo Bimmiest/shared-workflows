@@ -3,7 +3,7 @@
  * The advisory review of a dependency update (#81): one request to the
  * Messages API, and one comment on the pull request.
  *
- *   node review.mjs --facts facts.json [--model claude-opus-5-5] [--comment-file out.md]
+ *   node review.mjs --facts facts.json [--model claude-opus-5-6] [--comment-file out.md]
  *
  * This runs in the job that holds the credential, which never checks out the
  * pull request: the facts come from the job without a secret, and are read
@@ -80,6 +80,7 @@ export function isResult(value) {
 export function parseReply(reply) {
   if (reply?.stop_reason === 'refusal') return { declined: true, model: reply.model ?? null };
   if (reply?.stop_reason === 'max_tokens') throw new Error('The reply stopped at max_tokens, before the verdict was complete.');
+  if (reply?.stop_reason === 'schema_enforcement_failed') throw new Error('The model gave no reply that matches the verdict schema. Run the job again.');
   const text = (reply?.content ?? []).find((block) => block?.type === 'text')?.text;
   if (typeof text !== 'string') throw new Error(`The reply has no text block (stop_reason ${reply?.stop_reason ?? 'none'}).`);
   let value;
@@ -228,7 +229,7 @@ export async function upsertComment({ apiUrl, repository, number, token, body })
 /** Reads the facts, asks the model, and writes or posts the comment. Returns the exit code. */
 export async function run({
   factsPath,
-  model = 'claude-opus-5-5',
+  model = 'claude-opus-5-6',
   apiKey = process.env.ANTHROPIC_API_KEY,
   federation = {
     ruleId: process.env.ANTHROPIC_FEDERATION_RULE_ID,
@@ -276,7 +277,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(path.resol
   const { values } = parseArgs({
     options: {
       facts: { type: 'string', default: 'dependabot-review-facts.json' },
-      model: { type: 'string', default: 'claude-opus-5-5' },
+      model: { type: 'string', default: 'claude-opus-5-6' },
       'api-url': { type: 'string', default: 'https://api.anthropic.com' },
       'comment-file': { type: 'string' },
     },

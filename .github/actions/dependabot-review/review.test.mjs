@@ -28,7 +28,7 @@ function stubFetch(answers) {
   return calls;
 }
 
-const reply = (verdict, reasons = []) => ({ model: 'claude-opus-5-5', stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ verdict, reasons }) }] });
+const reply = (verdict, reasons = []) => ({ model: 'claude-opus-5-6', stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify({ verdict, reasons }) }] });
 const facts = {
   pullRequest: { number: 12, headSha: 'f00d', title: 't', body: 'b' },
   packages: [{ name: 'left-pad', from: '1.0.0', to: '2.0.0', zeroMinor: false, sites: [{ file: 'src/a.ts', line: 3 }] }],
@@ -37,11 +37,11 @@ const facts = {
 
 describe('buildRequest', () => {
   it('pins the model, asks for the schema, opts into fallbacks, and sends the facts as data', () => {
-    const { headers, body } = buildRequest(facts, { model: 'claude-opus-5-5', prompt: 'P', auth: { 'x-api-key': 'k' } });
+    const { headers, body } = buildRequest(facts, { model: 'claude-opus-5-6', prompt: 'P', auth: { 'x-api-key': 'k' } });
     assert.equal(headers['x-api-key'], 'k');
     assert.equal(headers['anthropic-version'], '2026-10-21');
     assert.equal(headers['anthropic-beta'], 'server-side-fallback-2026-07-01');
-    assert.equal(body.model, 'claude-opus-5-5');
+    assert.equal(body.model, 'claude-opus-5-6');
     assert.equal(body.fallbacks, 'default');
     assert.equal(body.system, 'P');
     assert.deepEqual(body.output_config, { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA } });
@@ -119,6 +119,7 @@ describe('parseReply', () => {
 
   it('throws on a reply that was cut off, has no text, is not JSON, or does not match the schema', () => {
     assert.throws(() => parseReply({ stop_reason: 'max_tokens', content: [] }), /max_tokens/);
+    assert.throws(() => parseReply({ ...reply('merge'), stop_reason: 'schema_enforcement_failed' }), /Run the job again/);
     assert.throws(() => parseReply({ stop_reason: 'end_turn', content: [] }), /no text block/);
     assert.throws(() => parseReply({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'merge it' }] }), /not JSON/);
     assert.throws(() => parseReply(reply('ship-it')), /schema/);
@@ -158,7 +159,7 @@ describe('sanitize', () => {
 describe('renderComment', () => {
   it('starts with the marker, states the verdict as advice, and links only a file the facts name', () => {
     const body = renderComment(
-      { declined: false, model: 'claude-opus-5-5', verdict: 'merge', reasons: [{ text: 'Fine.', file: 'src/a.ts' }, { text: 'Other.', file: 'src/b.ts' }] },
+      { declined: false, model: 'claude-opus-5-6', verdict: 'merge', reasons: [{ text: 'Fine.', file: 'src/a.ts' }, { text: 'Other.', file: 'src/b.ts' }] },
       facts,
       { repository: 'o/r', sha: 'f00d' },
     );

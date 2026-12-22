@@ -15,6 +15,11 @@ says what a consumer gets when it bumps its pin.
   both need it, and `npm ci --omit=dev` installs it. The check skipped it.
   Before you bump the pin, run the check. If it fails, add the licence or the
   package to `.licence-allowlist.json`, or replace the dependency.
+- **`dependabot-review` asks `claude-opus-5-6`**
+  ([#142](https://github.com/Bimmiest/shared-workflows/issues/142)). The price
+  is the same. The model needs an Anthropic organization with 30-day data
+  retention. With zero data retention, set `model: claude-opus-5-5`. A reply
+  that does not match the verdict schema now fails with a message that says so.
 
 ### Added
 

@@ -152,9 +152,12 @@ jobs:
 - **The review job does not check out the pull request.** It reads the facts
   artifact, which the job with no secret wrote, as data. Do not add a
   checkout or an install to that job.
-- **The cost.** One request for each pull request, on `claude-opus-5-5` by
+- **The cost.** One request for each pull request, on `claude-opus-5-6` by
   default. Set `model` to change it. The step logs the input and output
   tokens.
+- **The data retention.** `claude-opus-5-6` needs an Anthropic organization
+  with 30-day data retention. With zero data retention, the API answers 400:
+  set `model: claude-opus-5-5`.
 
 ## Run the mutation workflow
 
