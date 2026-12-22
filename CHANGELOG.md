@@ -7,6 +7,15 @@ says what a consumer gets when it bumps its pin.
 
 ## Unreleased
 
+### Changed
+
+- **Breaking: `licence-check` reads the `devOptional` packages**
+  ([#138](https://github.com/Bimmiest/shared-workflows/issues/138)). npm marks
+  a package `devOptional` when a dev dependency and an optional dependency
+  both need it, and `npm ci --omit=dev` installs it. The check skipped it.
+  Before you bump the pin, run the check. If it fails, add the licence or the
+  package to `.licence-allowlist.json`, or replace the dependency.
+
 ### Added
 
 - **`coverage-ratchet` has the input `on-import-failure`**

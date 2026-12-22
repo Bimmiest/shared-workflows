@@ -14,9 +14,9 @@ inputs:
     default: .licence-allowlist.json
   include-dev:
     description: >-
-      `true` also checks the `dev` and `devOptional` lockfile entries. Set it
-      when a bundler copies the devDependencies into what ships, as a
-      SvelteKit app does.
+      `true` also checks the `dev` lockfile entries. Set it when a
+      bundler copies the devDependencies into what ships, as a SvelteKit app
+      does.
     default: 'false'
   working-directory:
     description: Where the two paths are resolved from.
