@@ -7,6 +7,8 @@ says what a consumer gets when it bumps its pin.
 
 ## Unreleased
 
+## 3.0.0 — 2026-12-22
+
 ### Changed
 
 - **Breaking: `licence-check` reads the `devOptional` packages**
