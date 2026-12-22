@@ -27,8 +27,8 @@ inputs:
     description: The JSON file that dependabot-review-facts wrote.
     default: dependabot-review-facts.json
   model:
-    description: 'The model, pinned. It must accept `fallbacks: "default"`.'
-    default: claude-opus-5-5
+    description: 'The model, pinned. It must accept `fallbacks: "default"`. The default needs an organization with 30-day data retention.'
+    default: claude-opus-5-6
   github-token:
     description: 'The token that writes the comment. The job needs `pull-requests: write`.'
     default: ${{ github.token }}
