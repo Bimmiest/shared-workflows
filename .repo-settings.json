@@ -8,5 +8,5 @@
     "security / trivy",
     "CodeQL"
   ],
-  "labels": ["no-issue", "no-changelog", "scheduled-settings"]
+  "labels": ["no-issue", "no-changelog", "scheduled-ci", "scheduled-settings"]
 }
