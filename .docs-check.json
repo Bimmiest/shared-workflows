@@ -81,11 +81,12 @@
     "sources": [
       "propslab",
       "propslab-engine",
-      "propslab-ent",
       "repo-template"
     ],
     "refused": [
-      "estate"
+      "estate",
+      "propslab-ent",
+      "propslab-sb"
     ],
     "exclude": [
       ".github/actions/**/*.test.mjs"
