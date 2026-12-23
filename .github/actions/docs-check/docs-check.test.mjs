@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, describe, it } from 'node:test';
-import { adrProblems, brokenLinks, frontmatterType, gapNotes, indexProblems, indexRows, lengthProblems, licenceProblems, links, readmeLengthProblem, resolveTarget, run, steWarnings, stripCode, typeProblems } from './docs-check.mjs';
+import { adrProblems, brokenLinks, citationProblems, citations, frontmatterType, gapNotes, indexProblems, indexRows, lengthProblems, licenceProblems, links, readmeLengthProblem, resolveTarget, run, steWarnings, stripCode, typeProblems } from './docs-check.mjs';
 
 describe('stripCode', () => {
   it('blanks fenced blocks and inline spans, keeping line numbers', () => {
@@ -74,6 +74,57 @@ describe('brokenLinks', () => {
     const broken = brokenLinks(files, exists, { known });
     assert.deepEqual([...broken], [{ file: 'docs/guide.md', line: 1, target: './0001-old-name.md' }]);
     assert.deepEqual(broken.stale, [known[1]]);
+  });
+});
+
+describe('citations', () => {
+  const read = (text) => citations(text).map(({ line, number, source, linked }) => [line, number, source, linked]);
+
+  it('reads the source, a list of numbers, and a citation that wraps in a comment', () => {
+    assert.deepEqual(read('ADR 0012'), [[1, 12, null, false]]);
+    assert.deepEqual(read('see (Estate ADRs 0034, 0037 and 0040).'), [[1, 34, 'estate', false], [1, 37, 'estate', false], [1, 40, 'estate', false]]);
+    assert.deepEqual(read("# a line (estate\n  # ADR 0042), and repo-template's ADR\n  # 0006"), [[2, 42, 'estate', false], [2, 6, 'repo-template', false]]);
+    assert.deepEqual(read(' * `propslab` ADR 0023'), [[1, 23, 'propslab', false]]);
+    assert.deepEqual(read('on ADR 0019, 2026-10-28; docs/adr/0003-x.md; ADR NNNN; ADR 00123'), [[1, 19, 'on', false]]);
+  });
+
+  it('knows a citation in the text of a link, and not one beside a link', () => {
+    assert.deepEqual(read('[ADR 0001](a.md)'), [[1, 1, null, true]]);
+    assert.deepEqual(read('[estate ADR 0002, the image](https://x/y)'), [[1, 2, 'estate', true]]);
+    assert.deepEqual(read('ADR [0003](a.md)'), [[1, 3, null, true]]);
+    assert.deepEqual(read('ADR 0004 and [a guide](a.md)'), [[1, 4, null, false]]);
+    assert.deepEqual(read('[a guide](a.md) of ADR 0005'), [[1, 5, 'of', false]]);
+  });
+});
+
+describe('citationProblems', () => {
+  const at = (text, config) => citationProblems([{ file: 'Dockerfile', text }], config, new Set([1]));
+
+  it('passes a record here, a link and a listed source, and fails a number alone', () => {
+    const config = { sources: ['estate', 'propslab'] };
+    const good = at('ADR 0001, [ADR 0007](https://x), Estate ADR 0012, propslab ADR 0016', config);
+    assert.deepEqual([...good], []);
+    assert.equal(good.checked, 4);
+    assert.deepEqual([...at('x\n# image (ADR 0012)', config)], [
+      { file: 'Dockerfile', line: 2, problem: 'ADR 0012 is not a record of this repository. Link it, or name its source, as in "estate ADR 0012" (adrCitations lists estate, propslab).' },
+    ]);
+    assert.match(at('ADR 0012', {})[0].problem, /or name its source\.$/);
+  });
+
+  it('fails a refused source, though the number is a record here or the text is a link', () => {
+    const found = at('estate ADR 0001, [estate ADR 0012](https://x)', { refused: ['estate'] });
+    assert.equal(found.length, 2);
+    assert.match(found[0].problem, /^"estate ADR 0001" is a record that the readers of this repository cannot open\./);
+  });
+
+  it('skips a file that exclude names', () => {
+    assert.equal(at('ADR 0012', { exclude: ['Docker*'] }).checked, 0);
+  });
+
+  it('refuses a malformed config, so a typo cannot switch the check off', () => {
+    for (const bad of [null, 'estate', { sources: 'estate' }, { refused: [1] }, { refuse: ['estate'] }]) {
+      assert.match(at('ADR 0001', bad)[0].problem, /^adrCitations must be/, JSON.stringify(bad));
+    }
   });
 });
 
@@ -346,6 +397,26 @@ describe('run', () => {
     const { code, lines } = run(root, { config: { ...config, maxLines: [{ glob: 'README.md', max: 2, hint: 'Move it.' }] } });
     assert.equal(code, 1);
     assert.deepEqual(lines, ['::error file=README.md::README.md is 3 lines, over the limit of 2 for `README.md` (maxLines). Move it.']);
+  });
+
+  it('reads code and configuration for adrCitations, and leaves records and binaries', (t) => {
+    const cited = mkdtempSync(path.join(tmpdir(), 'docs-check-adr-'));
+    t.after(() => rmSync(cited, { recursive: true, force: true }));
+    mkdirSync(path.join(cited, 'docs/adr'), { recursive: true });
+    writeFileSync(path.join(cited, 'docs/adr/0001-first.md'), '# 1. First\n\nADR 0099 stays.\n');
+    writeFileSync(path.join(cited, 'docs/adr/0003-third.md'), '# 3. Third\n');
+    writeFileSync(path.join(cited, 'docs/adr/README.md'), '| # | Decision | Status |\n|---|---|---|\n| [0001](0001-first.md) | First | Accepted |\n| [0003](0003-third.md) | Third | Accepted |\n\n## Numbers with no record\n\n- **2**: never written.\n');
+    writeFileSync(path.join(cited, 'image.bin'), 'ADR 0099\0');
+    writeFileSync(path.join(cited, 'Dockerfile'), '# ADR 0001, and ADR 0002\n');
+    const config = { adrCitations: { sources: ['estate'] } };
+    assert.doesNotMatch(run(cited).lines[0], /citations/, 'unset: not checked');
+    assert.match(run(cited, { config }).lines[0], /, each of 2 ADR citations says where its record is\.$/);
+    writeFileSync(path.join(cited, 'Dockerfile'), '# ADR 0012\n');
+    const { code, lines } = run(cited, { config });
+    assert.equal(code, 1);
+    assert.match(lines[0], /^::error file=Dockerfile,line=1::ADR 0012 is not a record/);
+    assert.match(run(cited, { adrDir: 'nowhere', config: { adrCitations: {} } }).lines.join('\n'), /ADR 0012 is not a record/);
+    assert.match(run(cited, { config: { adrCitations: 'estate' } }).lines[0], /^::error::adrCitations must be/);
   });
 
   it('warns on STE words in the files that ste names, and still passes', (t) => {

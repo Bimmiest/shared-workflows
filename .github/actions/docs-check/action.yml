@@ -6,7 +6,8 @@ description: >-
   `LICENSE-*` file is linked from the README, and (when the config asks) the
   README, or each class of Markdown file, stays within a line limit, and each
   topic file declares its type, and an index of `docs/` lists each topic file in
-  path order. When the config names `ste` files, it
+  path order, and each ADR that a file cites by number is a record here, a link
+  or a record of a named source. When the config names `ste` files, it
   warns on each word that ASD-STE100 does not allow. Needs Node on the PATH
   and no install.
 inputs:
@@ -27,7 +28,10 @@ inputs:
       of `allowed`, and a `maxLines` rule can match on that `type`), `docsIndex`
       (`{ file, glob, exclude }`; the index file has one table row for each file
       that `glob` matches, less `exclude` and itself, and the rows are in path
-      order) and `ste`
+      order), `adrCitations` (`{ sources, refused, exclude }`; in each text
+      file, code included, an `ADR NNNN` is a record of this repository, is a
+      link, or has one of `sources` in front of it, a citation of one of
+      `refused` fails, and `exclude` is a list of globs) and `ste`
       (a list of globs; each file it matches gets a warning for
       each word that ASD-STE100 does not allow, and never a failure).
     default: .docs-check.json

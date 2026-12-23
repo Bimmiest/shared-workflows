@@ -76,5 +76,19 @@
     "exclude": [
       "docs/adr/[0-9]*.md"
     ]
+  },
+  "adrCitations": {
+    "sources": [
+      "propslab",
+      "propslab-engine",
+      "propslab-ent",
+      "repo-template"
+    ],
+    "refused": [
+      "estate"
+    ],
+    "exclude": [
+      ".github/actions/**/*.test.mjs"
+    ]
   }
 }

@@ -88,7 +88,7 @@ export const CORE = {
 /** The template that a missing file comes from, on each forge. */
 const TEMPLATE = { github: 'repo-template', forgejo: 'pipelines/repo-template' };
 
-/** The documentation layer, for the stacks with code (estate ADR 0021). */
+/** The documentation layer, for the stacks with code only: in a small configuration repository, nobody reads it. */
 export const DOCS = [
   'docs/README.md',
   'docs/ci.md',
