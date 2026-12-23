@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Whether a pull request follows the branch and issue conventions
- * (propslab-ent #1599, ADR 148). The rules lived in prose; about half of the
+ * Whether a pull request follows the branch and issue conventions. The rules
+ * lived in prose; about half of the
  * fifty merges before the check cited no issue, and eleven reached `main`
  * from automated `claude/…` branches. A warning would have joined the prose,
  * so this fails.
