@@ -30,6 +30,11 @@
  *   9. When the config sets `docsIndex`, its index file has one table row for
  *      each file it names, and no other, in path order (#55). The index is the
  *      one place a reader finds the topic files, so a file with no row is lost.
+ *  10. When the config sets `adrCitations`, each "ADR NNNN" in any text file,
+ *      code and configuration included, is a record here, is a link, or names
+ *      a source that the config lists (#145). A number alone sends the reader
+ *      to a record that is not here. A `refused` source fails, because the
+ *      readers of a public repository cannot open a private record.
  *
  *   node docs-check.mjs [--root .] [--adr-dir docs/adr] [--config .docs-check.json]
  *
@@ -44,7 +49,8 @@
  *                   { "glob": "**\/*.md", "max": 500 } ],
  *     "maxLinesExceptions": [ { "file": "docs/big.md", "max": 900, "reason": "…", "issue": "#12", "expires": "2027-01-31" } ],
  *     "docTypes": { "glob": "docs/**\/*.md", "exclude": ["docs/adr/**"], "allowed": ["how-to", "reference"] },
- *     "docsIndex": { "file": "docs/README.md", "glob": "docs/**\/*.md", "exclude": ["docs/adr/[0-9]*.md"] } }
+ *     "docsIndex": { "file": "docs/README.md", "glob": "docs/**\/*.md", "exclude": ["docs/adr/[0-9]*.md"] },
+ *     "adrCitations": { "sources": ["repo-template"], "refused": ["internal"], "exclude": ["CHANGELOG.md"] } }
  *
  * Anchors are not checked, only the file a link names: a heading's slug is
  * the renderer's to decide, and a check that disagreed with GitHub's would be
@@ -61,15 +67,14 @@ export const SKIP_DIRS = ['node_modules', '.git', '.claude', '.svelte-kit', 'cov
 /** The heading under which the ADR index accounts for a number with no file. */
 export const GAP_HEADING = 'Numbers with no record';
 
-/** Every `.md` file under `root`, as paths relative to it with `/` separators. */
-export function markdownFiles(root, skip = new Set(SKIP_DIRS), dir = '') {
+/** Every file under `root` whose name `wanted` accepts, as sorted paths relative to it with `/` separators. */
+export function filesUnder(root, wanted, skip = new Set(SKIP_DIRS), dir = '') {
   const found = [];
   for (const entry of readdirSync(path.join(root, dir), { withFileTypes: true })) {
+    const relative = dir ? `${dir}/${entry.name}` : entry.name;
     if (entry.isDirectory()) {
-      if (!skip.has(entry.name)) found.push(...markdownFiles(root, skip, dir ? `${dir}/${entry.name}` : entry.name));
-    } else if (entry.name.endsWith('.md')) {
-      found.push(dir ? `${dir}/${entry.name}` : entry.name);
-    }
+      if (!skip.has(entry.name)) found.push(...filesUnder(root, wanted, skip, relative));
+    } else if (wanted(entry)) found.push(relative);
   }
   return found.sort();
 }
@@ -347,6 +352,57 @@ export function indexProblems(files, config) {
   return Object.assign(problems, { listed: wanted.size });
 }
 
+/** The space between two words of a sentence, which can wrap to a new line of a comment. */
+const GAP = String.raw`(?:[ \t]*\r?\n[ \t]*(?:(?:#+|//+|\*|--|>)[ \t]+)?|[ \t]+)`;
+const CITATION = new RegExp(String.raw`\bADRs?(?:${GAP}|-)\[?(\d{4})\b((?:(?:,${GAP}(?:and${GAP})?|${GAP}and${GAP})\d{4}(?![\w-]))*)`, 'g');
+const SOURCE = new RegExp(String.raw`([\w./-]+)[\x60*"]*(?:['’]s)?${GAP}\[?$`);
+
+/**
+ * Every ADR that a text cites by number, as `{ line, number, source, linked }`.
+ * `source` is the word in front of "ADR", in lower case, which names a
+ * repository only when the config says so. "ADRs 0001 and 0002" is two.
+ */
+export function citations(text) {
+  const found = [];
+  for (const match of text.matchAll(CITATION)) {
+    const before = text.slice(Math.max(0, match.index - 200), match.index);
+    const after = text.slice(match.index, match.index + match[0].length + 200);
+    const linked = /\[[^\]]*$/.test(before + after.slice(0, match[0].length)) && /^[^[\]]*\][([]/.test(after.slice(match[0].length));
+    const source = SOURCE.exec(before)?.[1].toLowerCase() ?? null;
+    const line = text.slice(0, match.index).split('\n').length;
+    for (const number of [match[1], ...(match[2].match(/\d{4}/g) ?? [])]) found.push({ line, number: Number(number), source, linked });
+  }
+  return found;
+}
+
+/**
+ * Every ADR citation that a reader cannot follow, as `{ file, line, problem }`,
+ * with `checked`. `records` holds the numbers of this repository. A malformed
+ * config is itself a problem, so a typo cannot turn the check off.
+ */
+export function citationProblems(files, config, records) {
+  const { sources = [], refused = [], exclude = [], ...unknown } = config ?? {};
+  if (!config || !isStringList(sources) || !isStringList(refused) || !isStringList(exclude) || Object.keys(unknown).length > 0) {
+    return Object.assign([{ file: null, problem: `adrCitations must be { sources, refused, exclude } with lists of strings, not ${JSON.stringify(config)}.` }], { checked: 0 });
+  }
+  const has = (list, source) => list.some((item) => item.toLowerCase() === source);
+  const problems = [];
+  let checked = 0;
+  for (const { file, text } of files) {
+    if (exclude.some((pattern) => path.matchesGlob(file, pattern))) continue;
+    for (const { line, number, source, linked } of citations(text)) {
+      checked++;
+      const adr = `ADR ${String(number).padStart(4, '0')}`;
+      if (has(refused, source)) problems.push({ file, line, problem: `"${source} ${adr}" is a record that the readers of this repository cannot open. Give the reason here, or link a public document.` });
+      else if (!has(sources, source) && !linked && !records.has(number)) {
+        const named = sources.length ? `, as in "${sources[0]} ${adr}" (adrCitations lists ${sources.join(', ')})` : '';
+        problems.push({ file, line, problem: `${adr} is not a record of this repository. Link it, or name its source${named}.` });
+      }
+    }
+  }
+  return Object.assign(problems, { checked });
+}
+
 /**
  * Every way the files break the `maxLines` rules, as `{ file, problem }`,
  * with `checked` (files held to a limit) and `excepted` (of those, the files
@@ -457,7 +513,7 @@ export function run(root, { adrDir = 'docs/adr', config = {}, today } = {}) {
   };
   const skip = new Set([...SKIP_DIRS, ...(config.skipDirs ?? [])]);
   const known = config.knownDeadLinks ?? [];
-  const files = markdownFiles(root, skip).map((file) => ({ file, text: readFileSync(path.join(root, file), 'utf8') }));
+  const files = filesUnder(root, ({ name }) => name.endsWith('.md'), skip).map((file) => ({ file, text: readFileSync(path.join(root, file), 'utf8') }));
   const broken = brokenLinks(files, exists, { known, adrDir });
   const problems = [
     ...broken.map(({ file, line, target }) => `::error file=${file},line=${line}::\`${target}\` does not resolve to a file in the repository.`),
@@ -497,6 +553,18 @@ export function run(root, { adrDir = 'docs/adr', config = {}, today } = {}) {
     const unindexed = indexProblems(files, config.docsIndex);
     problems.push(...unindexed.map(({ file, problem }) => (file ? `::error file=${file}::${problem}` : `::error::${problem}`)));
     if (unindexed.length === 0) summary.push(`${config.docsIndex.file} lists all ${unindexed.listed} files, in path order`);
+  }
+  if (config.adrCitations !== undefined) {
+    // An accepted record does not change, so its citations stay as they are.
+    const cited = filesUnder(root, (entry) => entry.isFile(), skip)
+      .filter((file) => !isRecord(file, adrDir))
+      .map((file) => ({ file, text: readFileSync(path.join(root, file), 'utf8') }))
+      .filter(({ text }) => text.includes('ADR') && !text.includes('\0'));
+    const readme = path.join(adrPath, 'README.md');
+    const records = new Set([...(existsSync(adrPath) ? adrFiles(readdirSync(adrPath)).map(({ number }) => number) : []), ...(existsSync(readme) ? gapNotes(readFileSync(readme, 'utf8')).keys() : [])]);
+    const unclear = citationProblems(cited, config.adrCitations, records);
+    problems.push(...unclear.map(({ file, line, problem }) => (file ? `::error file=${file},line=${line}::${problem}` : `::error::${problem}`)));
+    if (unclear.length === 0) summary.push(`each of ${unclear.checked} ADR citations says where its record is`);
   }
   const warnings = [];
   if (config.ste !== undefined) {

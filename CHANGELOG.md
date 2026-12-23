@@ -7,6 +7,17 @@ says what a consumer gets when it bumps its pin.
 
 ## Unreleased
 
+## 3.1.0 — 2026-12-23
+
+### Added
+
+- **`docs-check` has the setting `adrCitations`**
+  ([#145](https://github.com/Bimmiest/shared-workflows/issues/145)). It
+  finds an `ADR NNNN` that is not a record of the repository and does not say
+  whose record it is, in code and configuration too. List the repositories
+  that you cite in `sources`. List in `refused` a source that your readers
+  cannot open. With no `adrCitations`, nothing changes: a minor version.
+
 ## 3.0.0 — 2026-12-22
 
 ### Changed
